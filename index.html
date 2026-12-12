@@ -1,25 +1,139 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Личный кабинет</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <style>
-    body { font-family: sans-serif; padding: 20px;
-           background: var(--tg-theme-bg-color, #fff);
-           color: var(--tg-theme-text-color, #000); }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sermanfia — Личный кабинет</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{font-family:sans-serif;margin:0;padding:16px;
+    background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000)}
+  h2{margin:0 0 4px}
+  .sub{opacity:.7;margin-bottom:16px}
+  .card{background:var(--tg-theme-secondary-bg-color,#f1f1f1);border-radius:12px;
+    padding:12px;margin:8px 0;display:flex;justify-content:space-between;
+    align-items:center;gap:8px}
+  .dead{opacity:.55}
+  input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;
+    border:1px solid #8886;font-size:16px;margin:8px 0}
+  button{background:var(--tg-theme-button-color,#2481cc);
+    color:var(--tg-theme-button-text-color,#fff);border:0;border-radius:10px;
+    padding:10px 14px;font-size:15px}
+  button.red{background:#d33;color:#fff}
+  #msg{color:#d33;min-height:22px;margin-top:6px}
+</style>
 </head>
 <body>
-  <h2>Личный кабинет</h2>
-  <p id="hi">Загрузка...</p>
-  <script>
-    const tg = window.Telegram.WebApp;
-    tg.expand();
-    const u = tg.initDataUnsafe.user;
-    document.getElementById("hi").textContent =
-      u ? "Привет, " + u.first_name + "!" : "Откройте приложение из Telegram";
-  </script>
+<h2>Sermanfia</h2>
+<div class="sub" id="hi">Личный кабинет</div>
+
+<h3>Мои персонажи <span id="cnt"></span></h3>
+<div id="list"></div>
+<input id="name" placeholder="Имя и фамилия персонажа" maxlength="60">
+<button id="add">Зарегистрировать</button>
+<div id="msg"></div>
+
+<div id="admin" style="display:none">
+  <h3>Админ-панель</h3>
+  <input id="uid" placeholder="Telegram ID игрока" inputmode="numeric">
+  <button id="load">Показать персонажей</button>
+  <div id="alist"></div>
+</div>
+
+<script>
+const API = "https://sermania-api-5ff7.hems-lab-7.workers.dev";
+const tg = Telegram.WebApp;
+tg.expand();
+const $ = (id) => document.getElementById(id);
+let max = 3;
+
+const u = tg.initDataUnsafe.user;
+if (u) $("hi").textContent = "Личный кабинет · " + u.first_name;
+
+async function call(action, extra = {}) {
+  const r = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, initData: tg.initData, ...extra }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "Ошибка");
+  return d;
+}
+
+function btn(text, cls, fn) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  if (cls) b.className = cls;
+  b.onclick = fn;
+  return b;
+}
+
+function row(c, buttons) {
+  const d = document.createElement("div");
+  d.className = "card" + (c.status === "dead" ? " dead" : "");
+  const s = document.createElement("span");
+  s.textContent = c.name + (c.status === "dead" ? " (погиб)" : "");
+  d.appendChild(s);
+  buttons.forEach((b) => d.appendChild(b));
+  return d;
+}
+
+function render(list) {
+  const box = $("list");
+  box.textContent = "";
+  const alive = list.filter((c) => c.status === "alive").length;
+  $("cnt").textContent = "(" + alive + "/" + max + ")";
+  list.forEach((c) => {
+    box.appendChild(row(c, [btn("Удалить", "red", () => {
+      tg.showConfirm("Удалить персонажа «" + c.name + "»?", async (ok) => {
+        if (!ok) return;
+        try { render((await call("delete", { charId: c.id })).characters); }
+        catch (e) { $("msg").textContent = e.message; }
+      });
+    })]));
+  });
+}
+
+$("add").onclick = async () => {
+  $("msg").textContent = "";
+  try {
+    const d = await call("register", { name: $("name").value });
+    $("name").value = "";
+    render(d.characters);
+  } catch (e) { $("msg").textContent = e.message; }
+};
+
+function renderAdmin(list, uid) {
+  const box = $("alist");
+  box.textContent = "";
+  list.forEach((c) => {
+    const b = c.status === "alive"
+      ? [btn("Погиб", "red", async () => {
+          try { renderAdmin((await call("kill", { userId: uid, charId: c.id })).characters, uid); }
+          catch (e) { $("msg").textContent = e.message; }
+        })]
+      : [];
+    box.appendChild(row(c, b));
+  });
+}
+
+$("load").onclick = async () => {
+  const uid = $("uid").value.trim();
+  try { renderAdmin((await call("adminList", { userId: uid })).characters, uid); }
+  catch (e) { $("msg").textContent = e.message; }
+};
+
+(async () => {
+  try {
+    const d = await call("list");
+    max = d.max;
+    render(d.characters);
+    if (d.isAdmin) $("admin").style.display = "block";
+  } catch (e) {
+    $("msg").textContent = "Откройте приложение через бота в Telegram";
+  }
+})();
+</script>
 </body>
 </html>
