@@ -2,53 +2,234 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sermanfia — Личный кабинет</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sermanfia</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  body{font-family:sans-serif;margin:0;padding:16px;
-    background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000)}
-  h2{margin:0 0 4px}
-  .sub{opacity:.7;margin-bottom:16px}
-  .card{background:var(--tg-theme-secondary-bg-color,#f1f1f1);border-radius:12px;
-    padding:12px;margin:8px 0;display:flex;justify-content:space-between;
-    align-items:center;gap:8px}
-  .dead{opacity:.55}
-  input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;
-    border:1px solid #8886;font-size:16px;margin:8px 0}
-  button{background:var(--tg-theme-button-color,#2481cc);
-    color:var(--tg-theme-button-text-color,#fff);border:0;border-radius:10px;
-    padding:10px 14px;font-size:15px}
-  button.red{background:#d33;color:#fff}
-  #msg{color:#d33;min-height:22px;margin-top:6px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:sans-serif;color:#fff;min-height:100vh;
+    background:linear-gradient(160deg,#3a4256,#10131c);padding-bottom:90px}
+  .view{display:none;padding:16px}
+  .view.on{display:block}
+  h2{margin:4px 0 12px}
+  .muted{opacity:.7}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 10px;text-align:center}
+  .tile{background:none;border:0;color:#fff;font-size:13px;padding:0}
+  .ico{width:76px;height:76px;margin:0 auto 6px;border-radius:20px;display:flex;
+    align-items:center;justify-content:center;font-size:38px;box-shadow:0 4px 10px #0006}
+  .card{background:#ffffff18;border-radius:12px;padding:12px;margin:8px 0;
+    display:flex;justify-content:space-between;align-items:center;gap:8px}
+  input,select,textarea{width:100%;padding:10px;border-radius:10px;border:0;
+    font-size:16px;margin:4px 0 10px;font-family:inherit}
+  textarea{min-height:70px}
+  label{font-size:13px;opacity:.8}
+  button.b{background:#4fc3e8;color:#000;border:0;border-radius:10px;padding:10px 14px;font-size:15px}
+  button.red{background:#d33;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:15px}
+  button.off{background:#2a2a2a;color:#888;border:0;border-radius:10px;padding:10px 14px;font-size:15px}
+  .back{background:none;border:0;color:#4fc3e8;font-size:15px;padding:0 0 10px}
+  .row2{display:flex;gap:8px;margin:8px 0 20px}
+  .err{color:#ff8a8a;min-height:22px;margin:6px 0}
+  nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;
+    background:#141824f2;padding:10px 0 calc(10px + env(safe-area-inset-bottom));
+    border-radius:18px 18px 0 0}
+  nav button{background:none;border:0;color:#cfd6e6;font-size:13px}
+  nav button.on{color:#4fc3e8}
+
+  /* ПАСПОРТ-КНИЖКА */
+  .book{max-width:340px;margin:16px auto 8px;perspective:1000px}
+  .cover{background:linear-gradient(145deg,#1d2f6b,#0a1230);border-radius:8px 18px 18px 8px;
+    border-left:12px solid #060b1f;aspect-ratio:3/4;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;color:#e6c76e;text-align:center;
+    box-shadow:0 8px 20px #000a;cursor:pointer}
+  .cover .em{width:90px;height:90px;border:3px solid #e6c76e;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;font-size:44px}
+  .cover .t1{font-size:14px;letter-spacing:4px}
+  .cover .t2{font-size:26px;font-weight:800;letter-spacing:5px}
+  .cover .hint{font-size:11px;opacity:.7;margin-top:8px}
+  .pages{display:none;position:relative;border-radius:6px 14px 14px 6px;
+    border-left:8px solid #8a7a4c;color:#1c2330;padding:14px;overflow:hidden;
+    background:repeating-linear-gradient(45deg,#f6f0dd 0 6px,#f0e9d1 6px 12px);
+    box-shadow:0 8px 20px #000a}
+  .book.open .cover{display:none}
+  .book.open .pages{display:block;animation:openIn .45s ease}
+  @keyframes openIn{from{transform:rotateY(-80deg);opacity:0}to{transform:none;opacity:1}}
+  .ph{font-size:11px;letter-spacing:3px;text-align:center;opacity:.7;
+    border-bottom:1px solid #1c233033;padding-bottom:6px;margin-bottom:10px}
+  .pg{display:none}
+  .pg.on{display:block}
+  .top{display:flex;gap:12px;margin-bottom:10px}
+  .photo{width:105px;height:135px;flex:none;border-radius:6px;background:#d9dde4;
+    overflow:hidden;display:flex;align-items:center;justify-content:center;color:#567;
+    border:1px solid #1c233044}
+  .photo img{width:100%;height:100%;object-fit:cover}
+  .names{flex:1;min-width:0}
+  .f{margin-bottom:8px}
+  .f .k{font-size:10px;text-transform:uppercase;opacity:.6}
+  .f .v{font-size:15px;font-weight:700;word-break:break-word}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+  .sig{margin-top:6px;border-top:1px dashed #1c233044;padding-top:6px}
+  .sig .k{font-size:10px;text-transform:uppercase;opacity:.6}
+  .sigtxt{font-family:cursive;font-style:italic;font-size:26px;color:#1b2f7a;
+    word-break:break-word}
+  .mrz{font-family:monospace;font-size:11px;opacity:.55;margin-top:10px;
+    word-break:break-all}
+  .bnav{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+  .nv{background:#1c2330;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-size:14px}
+  .stamp{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);
+    border:3px solid;border-radius:8px;padding:6px 12px;font-weight:800;font-size:20px;
+    letter-spacing:2px;opacity:.85;background:#fff8;pointer-events:none;white-space:nowrap}
+  .stamp.pend{color:#c27a00;border-color:#c27a00}
+  .stamp.dead{color:#c0262d;border-color:#c0262d}
+  details.extra{max-width:340px;margin:6px auto 18px;font-size:14px;background:#ffffff14;
+    border-radius:10px;padding:8px 12px}
+  details.extra div{margin:5px 0}
+
+  /* NOVO BANK */
+  .mono{background:linear-gradient(145deg,#1b1b1b,#050505);border:1px solid #2c2c2c;
+    border-radius:20px;padding:18px;aspect-ratio:1.586;max-width:340px;margin:14px auto 10px;
+    display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 20px #000b}
+  .mtop{display:flex;justify-content:space-between;align-items:flex-start}
+  .logo{font-size:30px;font-weight:800;letter-spacing:-1px}
+  .logo small{font-size:13px;font-weight:400;opacity:.7;letter-spacing:0}
+  .chip{width:42px;height:32px;border-radius:7px;background:linear-gradient(135deg,#d8b86a,#9c7c2e)}
+  .mbot{display:flex;justify-content:space-between;align-items:flex-end}
+  .mnum{font-family:monospace;font-size:18px;letter-spacing:2px}
+  .circles{display:flex}
+  .circles span{width:30px;height:30px;border-radius:50%;background:#ffffffaa}
+  .circles span+span{margin-left:-12px;background:#ffffff55}
+  .panel{max-width:340px;margin:0 auto 12px;background:#161616;border-radius:18px;padding:16px}
+  .panel .lbl{font-size:13px;opacity:.6}
+  .panel .amt{font-size:32px;font-weight:800;margin:4px 0}
+  .panel .own{opacity:.8}
+  .acts{max-width:340px;margin:0 auto 24px;display:flex;gap:8px}
+  .acts button{flex:1}
 </style>
 </head>
 <body>
-<h2>Sermanfia</h2>
-<div class="sub" id="hi">Личный кабинет</div>
 
-<h3>Мои персонажи <span id="cnt"></span></h3>
-<div id="list"></div>
-<input id="name" placeholder="Имя и фамилия персонажа" maxlength="60">
-<button id="add">Зарегистрировать</button>
-<div id="msg"></div>
-
-<div id="admin" style="display:none">
-  <h3>Админ-панель</h3>
-  <input id="uid" placeholder="Telegram ID игрока" inputmode="numeric">
-  <button id="load">Показать персонажей</button>
-  <div id="alist"></div>
+<div class="view on" id="v-home">
+  <h2>Sermanfia</h2>
+  <div class="grid">
+    <button class="tile" onclick="show('passport')"><div class="ico" style="background:linear-gradient(#2a3f85,#111c47)">📘</div>Паспорт</button>
+    <button class="tile" onclick="soon('Работа')"><div class="ico" style="background:linear-gradient(#b98348,#7a4f22)">💼</div>Работа</button>
+    <button class="tile" onclick="soon('Автосалон')"><div class="ico" style="background:linear-gradient(#7b5fd6,#4b34a0)">🚗</div>Автосалон</button>
+    <button class="tile" onclick="soon('Имущество')"><div class="ico" style="background:linear-gradient(#34a39a,#1c6b65)">🏠</div>Имущество</button>
+    <button class="tile" onclick="show('bank')"><div class="ico" style="background:linear-gradient(#222,#000);font-weight:800;font-size:26px">novo</div>Novo Bank</button>
+    <button class="tile" onclick="soon('Зарплата')"><div class="ico" style="background:linear-gradient(#38b36a,#1f7a44)">💵</div>Зарплата</button>
+    <button class="tile" id="adminTile" style="display:none" onclick="show('admin')"><div class="ico" style="background:linear-gradient(#d65a5a,#8f2a2a)">🛡️</div>Админ</button>
+  </div>
 </div>
+
+<div class="view" id="v-passport">
+  <button class="back" onclick="show('home')">← Назад</button>
+  <h2>Паспорта <span id="cnt" class="muted"></span></h2>
+  <div id="plist"></div>
+  <button class="b" onclick="show('form')">+ Новая анкета</button>
+  <div class="err" id="pmsg"></div>
+</div>
+
+<div class="view" id="v-form">
+  <button class="back" onclick="show('passport')">← Назад</button>
+  <h2>Паспорт гражданина</h2>
+  <p class="muted">Фото лица без маски и шлема. В стартовых предметах не должно быть оружия. Автомобиль не выше среднего класса.</p>
+  <label>Фото</label>
+  <input type="file" id="f-photo" accept="image/*">
+  <div class="photo" id="f-prev" style="margin-bottom:10px">Фото</div>
+  <label>ФИО (Фамилия Имя Отчество)</label><input id="f-name" maxlength="80">
+  <label>Дата рождения</label><input id="f-birth" type="date">
+  <label>Пол</label>
+  <select id="f-gender"><option value="">Выберите</option><option>Мужчина</option><option>Женщина</option></select>
+  <label>Место рождения (город)</label><input id="f-city" maxlength="60">
+  <label>Личная подпись</label><input id="f-sign" maxlength="60">
+  <label>Семейное положение</label><input id="f-marital" maxlength="40">
+  <label>Адрес проживания</label><input id="f-address" maxlength="120">
+  <label>Болезни</label><input id="f-illness" maxlength="200">
+  <label>Стартовые предметы</label><textarea id="f-items" maxlength="300"></textarea>
+  <label>Стартовые деньги (до 150 000)</label><input id="f-money" type="number" inputmode="numeric" min="0" max="150000">
+  <label>Имущество</label><textarea id="f-prop" maxlength="300"></textarea>
+  <label>Биография</label><textarea id="f-bio" maxlength="1500"></textarea>
+  <label>Игровой ник</label><input id="f-nick" maxlength="40">
+  <button class="b" id="sendForm">Отправить на рассмотрение</button>
+  <div class="err" id="fmsg"></div>
+</div>
+
+<div class="view" id="v-bank">
+  <h2>Novo Bank</h2>
+  <div id="blist"></div>
+</div>
+
+<div class="view" id="v-admin">
+  <button class="back" onclick="show('home')">← Назад</button>
+  <h2>Админ-панель</h2>
+  <h3>Новые анкеты</h3>
+  <input id="reason" placeholder="Причина отказа (необязательно)">
+  <div id="pend"></div>
+  <h3>Поиск игрока</h3>
+  <input id="uid" placeholder="Telegram ID игрока" inputmode="numeric">
+  <button class="b" id="load">Показать персонажей</button>
+  <div id="alist"></div>
+  <div class="err" id="amsg"></div>
+</div>
+
+<div class="view" id="v-profile">
+  <h2>Профиль</h2>
+  <div class="card"><span id="pName">—</span></div>
+  <div class="card"><span class="muted">Telegram ID</span><span id="pId">—</span></div>
+  <div class="card"><span class="muted">Персонажей</span><span id="pCnt">—</span></div>
+</div>
+
+<div class="view" id="v-settings">
+  <h2>Настройки</h2>
+  <p class="muted">Раздел в разработке.</p>
+</div>
+
+<div class="view" id="v-soon">
+  <button class="back" onclick="show('home')">← Назад</button>
+  <h2 id="soonTitle"></h2>
+  <p class="muted">Раздел в разработке.</p>
+</div>
+
+<nav>
+  <button class="on" data-v="home" onclick="show('home')">⌂ Домой</button>
+  <button data-v="profile" onclick="show('profile')">👤 Профиль</button>
+  <button data-v="bank" onclick="show('bank')">🏦 Банк</button>
+  <button data-v="settings" onclick="show('settings')">⚙ Настройки</button>
+</nav>
 
 <script>
 const API = "https://sermania-api-5ff7.hems-lab-7.workers.dev";
+const COUNTRY = "Сермания";
+const CURRENCY = "";
 const tg = Telegram.WebApp;
 tg.expand();
 const $ = (id) => document.getElementById(id);
-let max = 3;
+const STATUS = { pending: "НА РАССМОТРЕНИИ", dead: "ПОГИБ" };
+let max = 3, chars = [], photoData = "";
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function btn(text, cls, fn) {
+  const b = el("button", cls, text);
+  b.onclick = fn;
+  return b;
+}
+function show(v) {
+  document.querySelectorAll(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  if (v === "admin") loadPending();
+  window.scrollTo(0, 0);
+}
+function soon(t) { $("soonTitle").textContent = t; show("soon"); }
 
 const u = tg.initDataUnsafe.user;
-if (u) $("hi").textContent = "Личный кабинет · " + u.first_name;
+if (u) {
+  $("pName").textContent = u.first_name + (u.username ? " (@" + u.username + ")" : "");
+  $("pId").textContent = u.id;
+}
 
 async function call(action, extra = {}) {
   const r = await fetch(API, {
@@ -61,79 +242,225 @@ async function call(action, extra = {}) {
   return d;
 }
 
-function btn(text, cls, fn) {
-  const b = document.createElement("button");
-  b.textContent = text;
-  if (cls) b.className = cls;
-  b.onclick = fn;
-  return b;
+function age(b) {
+  const d = new Date(b), n = new Date();
+  let a = n.getFullYear() - d.getFullYear();
+  const m = n.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && n.getDate() < d.getDate())) a--;
+  return a;
 }
-
-function row(c, buttons) {
-  const d = document.createElement("div");
-  d.className = "card" + (c.status === "dead" ? " dead" : "");
-  const s = document.createElement("span");
-  s.textContent = c.name + (c.status === "dead" ? " (погиб)" : "");
-  d.appendChild(s);
-  buttons.forEach((b) => d.appendChild(b));
+function fmtDate(b) { const [y, m, d] = b.split("-"); return d + "." + m + "." + y; }
+function fmtMoney(n) {
+  return Number(n || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+    (CURRENCY ? " " + CURRENCY : "");
+}
+function parts(n) {
+  const p = String(n || "").trim().split(/\s+/);
+  return [p[0] || "—", p[1] || "—", p.slice(2).join(" ") || "—"];
+}
+function fld(k, v) {
+  const d = el("div", "f");
+  d.appendChild(el("div", "k", k));
+  d.appendChild(el("div", "v", v || "—"));
   return d;
 }
 
-function render(list) {
-  const box = $("list");
+function passBook(c, opened) {
+  const book = el("div", "book" + (opened ? " open" : ""));
+
+  const cover = el("div", "cover");
+  cover.appendChild(el("div", "em", "✦"));
+  cover.appendChild(el("div", "t1", COUNTRY.toUpperCase()));
+  cover.appendChild(el("div", "t2", "ПАСПОРТ"));
+  cover.appendChild(el("div", "hint", "Нажмите, чтобы открыть"));
+  cover.onclick = () => book.classList.add("open");
+  book.appendChild(cover);
+
+  const pages = el("div", "pages");
+  pages.appendChild(el("div", "ph", "ПАСПОРТ · " + COUNTRY.toUpperCase()));
+
+  const p1 = el("div", "pg on");
+  const top = el("div", "top");
+  const ph = el("div", "photo");
+  if (c.photo) { const i = document.createElement("img"); i.src = c.photo; ph.appendChild(i); }
+  else ph.textContent = "Фото";
+  top.appendChild(ph);
+  const [sn, fn, pn] = parts(c.name);
+  const names = el("div", "names");
+  names.appendChild(fld("Фамилия", sn));
+  names.appendChild(fld("Имя", fn));
+  names.appendChild(fld("Отчество", pn));
+  top.appendChild(names);
+  p1.appendChild(top);
+  const g = el("div", "g2");
+  g.appendChild(fld("Дата рождения", c.birth ? fmtDate(c.birth) : "—"));
+  g.appendChild(fld("Пол", c.gender));
+  g.appendChild(fld("Гражданство", COUNTRY));
+  g.appendChild(fld("Место рождения", c.city));
+  g.appendChild(fld("Дата выдачи", c.created ? new Date(c.created).toLocaleDateString("ru-RU") : "—"));
+  g.appendChild(fld("Номер документа", c.number));
+  p1.appendChild(g);
+  const sg = el("div", "sig");
+  sg.appendChild(el("div", "k", "Личная подпись"));
+  sg.appendChild(el("div", "sigtxt", c.signature || "—"));
+  p1.appendChild(sg);
+  p1.appendChild(el("div", "mrz", "P<SRM<<" + String(c.number || "PENDING").replace(/[^A-Za-z0-9]/g, "") + "<<<<<<<<<<<<<<<<"));
+  pages.appendChild(p1);
+
+  const p2 = el("div", "pg");
+  p2.appendChild(fld("Семейное положение", c.marital));
+  p2.appendChild(fld("Адрес проживания", c.address));
+  p2.appendChild(fld("Возраст", c.birth ? age(c.birth) + " лет" : "—"));
+  p2.appendChild(fld("Игровой ник", c.nick));
+  p2.appendChild(fld("Особые отметки", c.illness));
+  pages.appendChild(p2);
+
+  const nav = el("div", "bnav");
+  let i = 0;
+  const label = el("span", "", "1 / 2");
+  const go = (n) => {
+    i = (n + 2) % 2;
+    p1.classList.toggle("on", i === 0);
+    p2.classList.toggle("on", i === 1);
+    label.textContent = (i + 1) + " / 2";
+  };
+  nav.appendChild(btn("‹", "nv", () => go(i - 1)));
+  nav.appendChild(label);
+  nav.appendChild(btn("›", "nv", () => go(i + 1)));
+  nav.appendChild(btn("Закрыть", "nv", () => book.classList.remove("open")));
+  pages.appendChild(nav);
+
+  if (STATUS[c.status]) pages.appendChild(el("div", "stamp " + (c.status === "dead" ? "dead" : "pend"), STATUS[c.status]));
+  book.appendChild(pages);
+  return book;
+}
+
+function charBlock(c, opened) {
+  const w = el("div");
+  w.appendChild(passBook(c, opened));
+  const det = document.createElement("details");
+  det.className = "extra";
+  det.appendChild(el("summary", "", "Анкета персонажа"));
+  [["Стартовые деньги", fmtMoney(c.startMoney)], ["Стартовые предметы", c.items],
+   ["Имущество", c.property], ["Биография", c.bio]].forEach(([k, v]) => {
+    det.appendChild(el("div", "", k + ": " + (v || "—")));
+  });
+  w.appendChild(det);
+  return w;
+}
+
+function renderAll() {
+  const box = $("plist");
   box.textContent = "";
-  const alive = list.filter((c) => c.status === "alive").length;
-  $("cnt").textContent = "(" + alive + "/" + max + ")";
-  list.forEach((c) => {
-    box.appendChild(row(c, [btn("Удалить", "red", () => {
+  const live = chars.filter((c) => c.status !== "dead").length;
+  $("cnt").textContent = "(" + live + "/" + max + ")";
+  $("pCnt").textContent = live + " / " + max;
+  chars.forEach((c) => {
+    const w = charBlock(c, false);
+    const row = el("div");
+    row.style.textAlign = "center";
+    row.appendChild(btn("Удалить", "red", () => {
       tg.showConfirm("Удалить персонажа «" + c.name + "»?", async (ok) => {
         if (!ok) return;
-        try { render((await call("delete", { charId: c.id })).characters); }
-        catch (e) { $("msg").textContent = e.message; }
+        try { chars = (await call("delete", { charId: c.id })).characters; renderAll(); }
+        catch (e) { $("pmsg").textContent = e.message; }
       });
-    })]));
+    }));
+    w.appendChild(row);
+    box.appendChild(w);
   });
+  renderBank();
 }
 
-$("add").onclick = async () => {
-  $("msg").textContent = "";
-  try {
-    const d = await call("register", { name: $("name").value });
-    $("name").value = "";
-    render(d.characters);
-  } catch (e) { $("msg").textContent = e.message; }
-};
-
-function renderAdmin(list, uid) {
-  const box = $("alist");
+function renderBank() {
+  const box = $("blist");
   box.textContent = "";
-  list.forEach((c) => {
-    const b = c.status === "alive"
-      ? [btn("Погиб", "red", async () => {
-          try { renderAdmin((await call("kill", { userId: uid, charId: c.id })).characters, uid); }
-          catch (e) { $("msg").textContent = e.message; }
-        })]
-      : [];
-    box.appendChild(row(c, b));
+  const act = chars.filter((c) => c.status === "approved");
+  if (!act.length) {
+    box.appendChild(el("p", "muted", "Нет активных персонажей. Зарегистрируйте персонажа и дождитесь одобрения."));
+    return;
+  }
+  act.forEach((c) => {
+    const card = el("div", "mono");
+    const top = el("div", "mtop");
+    const logo = el("div", "logo", "novo");
+    logo.appendChild(el("small", "", " bank"));
+    top.appendChild(logo);
+    top.appendChild(el("div", "chip"));
+    card.appendChild(top);
+    const bot = el("div", "mbot");
+    bot.appendChild(el("div", "mnum", (c.card || "").replace(/(\d{4})(?=\d)/g, "$1 ")));
+    const circ = el("div", "circles");
+    circ.appendChild(el("span"));
+    circ.appendChild(el("span"));
+    bot.appendChild(circ);
+    card.appendChild(bot);
+    box.appendChild(card);
+
+    const panel = el("div", "panel");
+    panel.appendChild(el("div", "lbl", "Баланс"));
+    panel.appendChild(el("div", "amt", fmtMoney(c.balance)));
+    panel.appendChild(el("div", "own", c.name));
+    box.appendChild(panel);
+  });
+  const acts = el("div", "acts");
+  acts.appendChild(btn("Кредит · скоро", "off", () => {}));
+  acts.appendChild(btn("Штрафы · скоро", "off", () => {}));
+  box.appendChild(acts);
+}
+
+function readPhoto(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const w = 300, h = Math.round((img.height * w) / img.width);
+        const cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        cv.getContext("2d").drawImage(img, 0, 0, w, h);
+        res(cv.toDataURL("image/jpeg", 0.7));
+      };
+      img.onerror = rej;
+      img.src = fr.result;
+    };
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
   });
 }
 
-$("load").onclick = async () => {
-  const uid = $("uid").value.trim();
-  try { renderAdmin((await call("adminList", { userId: uid })).characters, uid); }
-  catch (e) { $("msg").textContent = e.message; }
+$("f-photo").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    photoData = await readPhoto(file);
+    const p = $("f-prev");
+    p.textContent = "";
+    const i = document.createElement("img");
+    i.src = photoData;
+    p.appendChild(i);
+  } catch (err) { $("fmsg").textContent = "Не удалось загрузить фото"; }
 };
 
-(async () => {
+$("sendForm").onclick = async () => {
+  $("fmsg").textContent = "";
   try {
-    const d = await call("list");
-    max = d.max;
-    render(d.characters);
-    if (d.isAdmin) $("admin").style.display = "block";
-  } catch (e) {
-    $("msg").textContent = "Откройте приложение через бота в Telegram";
-  }
-})();
-</script>
-</body>
-</html>
+    const d = await call("register", {
+      name: $("f-name").value, birth: $("f-birth").value, gender: $("f-gender").value,
+      city: $("f-city").value, signature: $("f-sign").value, marital: $("f-marital").value,
+      address: $("f-address").value, illness: $("f-illness").value, items: $("f-items").value,
+      money: $("f-money").value, property: $("f-prop").value, bio: $("f-bio").value,
+      nick: $("f-nick").value, photo: photoData,
+    });
+    chars = d.characters;
+    renderAll();
+    document.querySelectorAll("#v-form input,#v-form textarea,#v-form select").forEach((x) => (x.value = ""));
+    photoData = "";
+    $("f-prev").textContent = "Фото";
+    show("passport");
+    tg.showAlert("Анкета отправлена на рассмотрение. Результат придёт сообщением от бота.");
+  } catch (e) { $("fmsg").textContent = e.message; }
+};
+
+async function loadPending() {
+  const b
