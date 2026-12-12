@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sermanfia</title> <script>window.onerror=function(m,s,l){var p=document.createElement("pre");p.style.cssText="color:#ff8a8a;white-space:pre-wrap;padding:8px;font-size:13px;margin:0";p.textContent="ОШИБКА: "+m+" | строка "+l;(document.body||document.documentElement).prepend(p)}</script>
+<title>Sermanfia</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   *{box-sizing:border-box}
@@ -31,7 +31,7 @@
   .err{color:#ff8a8a;min-height:22px;margin:6px 0}
   nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;
     background:#141824f2;padding:10px 0 calc(10px + env(safe-area-inset-bottom));
-    border-radius:18px 18px 0 0}
+    border-radius:18px 18px 0 0; z-index: 100;}
   nav button{background:none;border:0;color:#cfd6e6;font-size:13px}
   nav button.on{color:#4fc3e8}
 
@@ -197,13 +197,19 @@
 </nav>
 
 <script>
+// --- НАСТРОЙКИ ---
 const API = "https://sermania-api-5ff7.hems-lab-7.workers.dev";
 const COUNTRY = "Сермания";
 const CURRENCY = "";
-const tg = Telegram.WebApp;
-tg.expand();
+// Твой Telegram ID для доступа к админке
+const ADMIN_IDS = [8359608863]; 
+
+// Безопасная инициализация Telegram WebApp
+const tg = window.Telegram?.WebApp || { expand: () => {}, initData: "", initDataUnsafe: {}, showAlert: alert, showConfirm: confirm };
+if (window.Telegram?.WebApp) tg.expand();
+
 const $ = (id) => document.getElementById(id);
-const STATUS = { pending: "НА РАССМОТРЕНИИ", dead: "ПОГИБ" };
+const STATUS = { pending: "НА РАССМОТРЕНИИ", dead: "ПОГИБ", approved: "ОДОБРЕНО" };
 let max = 3, chars = [], photoData = "";
 
 function el(tag, cls, text) {
@@ -225,10 +231,15 @@ function show(v) {
 }
 function soon(t) { $("soonTitle").textContent = t; show("soon"); }
 
-const u = tg.initDataUnsafe.user;
+// Загрузка профиля
+const u = tg.initDataUnsafe?.user;
 if (u) {
   $("pName").textContent = u.first_name + (u.username ? " (@" + u.username + ")" : "");
   $("pId").textContent = u.id;
+  // Проверка на админа
+  if (ADMIN_IDS.includes(u.id)) {
+    $("adminTile").style.display = "block";
+  }
 }
 
 async function call(action, extra = {}) {
@@ -238,7 +249,7 @@ async function call(action, extra = {}) {
     body: JSON.stringify({ action, initData: tg.initData, ...extra }),
   });
   const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "Ошибка");
+  if (!r.ok) throw new Error(d.error || "Ошибка сервера");
   return d;
 }
 
@@ -359,12 +370,18 @@ function renderAll() {
     const w = charBlock(c, false);
     const row = el("div");
     row.style.textAlign = "center";
+    row.style.marginBottom = "20px";
     row.appendChild(btn("Удалить", "red", () => {
-      tg.showConfirm("Удалить персонажа «" + c.name + "»?", async (ok) => {
-        if (!ok) return;
-        try { chars = (await call("delete", { charId: c.id })).characters; renderAll(); }
-        catch (e) { $("pmsg").textContent = e.message; }
-      });
+      const confirmMsg = "Удалить персонажа «" + c.name + "»?";
+      if (tg.showConfirm) {
+        tg.showConfirm(confirmMsg, async (ok) => {
+          if (!ok) return;
+          try { chars = (await call("delete", { charId: c.id })).characters; renderAll(); }
+          catch (e) { $("pmsg").textContent = e.message; }
+        });
+      } else if (confirm(confirmMsg)) {
+        call("delete", { charId: c.id }).then(d => { chars = d.characters; renderAll(); }).catch(e => $("pmsg").textContent = e.message);
+      }
     }));
     w.appendChild(row);
     box.appendChild(w);
@@ -444,23 +461,7 @@ $("f-photo").onchange = async (e) => {
 
 $("sendForm").onclick = async () => {
   $("fmsg").textContent = "";
+  $("sendForm").disabled = true;
   try {
     const d = await call("register", {
-      name: $("f-name").value, birth: $("f-birth").value, gender: $("f-gender").value,
-      city: $("f-city").value, signature: $("f-sign").value, marital: $("f-marital").value,
-      address: $("f-address").value, illness: $("f-illness").value, items: $("f-items").value,
-      money: $("f-money").value, property: $("f-prop").value, bio: $("f-bio").value,
-      nick: $("f-nick").value, photo: photoData,
-    });
-    chars = d.characters;
-    renderAll();
-    document.querySelectorAll("#v-form input,#v-form textarea,#v-form select").forEach((x) => (x.value = ""));
-    photoData = "";
-    $("f-prev").textContent = "Фото";
-    show("passport");
-    tg.showAlert("Анкета отправлена на рассмотрение. Результат придёт сообщением от бота.");
-  } catch (e) { $("fmsg").textContent = e.message; }
-};
-
-async function loadPending() {
-  const b
+      name: $("f-name").value, birth: $("f-birth").value, ge
