@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Код Worker</title>
+<style>body{font-family:sans-serif;margin:0;padding:14px;background:#10131c;color:#fff}
+button{background:#4fc3e8;border:0;border-radius:10px;padding:14px 18px;font-size:17px;width:100%}
+textarea{width:100%;height:55vh;margin-top:12px;font-family:monospace;font-size:12px;background:#1b1f2b;color:#cde;border:0;border-radius:8px;padding:8px}
+#st{margin:10px 0;min-height:24px;color:#8fe38f}</style></head><body>
+<h3>Код для Cloudflare Worker</h3>
+<button onclick="copyAll()">Копировать весь код</button>
+<div id="st"></div>
+<textarea id="c" readonly>const ORIGIN = &quot;https://hems-lab-7.github.io&quot;;
+const MAX = 3, MAX_MONEY = 150000, CREDIT_LIMIT = 100000000, MAX_SUM = 1000000000;
+const DAY = 86400000, BIZ_DAYS = 15, INS_DAYS = 30, INS_RATE = 0.05;
+const LABEL = { credit: &quot;кредит&quot;, job: &quot;работа&quot;, salary: &quot;зарплата&quot;, business: &quot;бизнес&quot;, bizincome: &quot;доход бизнеса&quot;, insurance: &quot;страховка&quot;, claim: &quot;страховой случай&quot;, marriage: &quot;брак&quot;, divorce: &quot;развод&quot; };
+const KINDS = { property: &quot;жильё&quot;, business: &quot;бизнес&quot;, car: &quot;автомобиль&quot; };
+const cors = { &quot;Access-Control-Allow-Origin&quot;: ORIGIN, &quot;Access-Control-Allow-Methods&quot;: &quot;POST, OPTIONS&quot;, &quot;Access-Control-Allow-Headers&quot;: &quot;Content-Type&quot; };
+const json = (d, s = 200) =&gt; new Response(JSON.stringify(d), { status: s, headers: { ...cors, &quot;Content-Type&quot;: &quot;application/json&quot; } });
+const bad = (m) =&gt; json({ error: m }, 400);
+const enc = new TextEncoder();
+async function hmac(key, msg) {
+  const k = await crypto.subtle.importKey(&quot;raw&quot;, key, { name: &quot;HMAC&quot;, hash: &quot;SHA-256&quot; }, false, [&quot;sign&quot;]);
+  return new Uint8Array(await crypto.subtle.sign(&quot;HMAC&quot;, k, enc.encode(msg)));
+}
+const hex = (b) =&gt; [...b].map((x) =&gt; x.toString(16).padStart(2, &quot;0&quot;)).join(&quot;&quot;);
+async function checkInitData(initData, token) {
+  if (!initData || !token) return null;
+  const p = new URLSearchParams(initData);
+  const hash = p.get(&quot;hash&quot;);
+  p.delete(&quot;hash&quot;);
+  const str = [...p.entries()].map(([k, v]) =&gt; `${k}=${v}`).sort().join(&quot;\n&quot;);
+  const secret = await hmac(enc.encode(&quot;WebAppData&quot;), token);
+  if (hex(await hmac(secret, str)) !== hash) return null;
+  if (Date.now() / 1000 - Number(p.get(&quot;auth_date&quot;)) &gt; 86400) return null;
+  return JSON.parse(p.get(&quot;user&quot;));
+}
+const clean = (v, n) =&gt; String(v || &quot;&quot;).trim().slice(0, n);
+const int = (v) =&gt; Math.floor(Number(v) || 0);
+const norm = (s) =&gt; String(s || &quot;&quot;).toLowerCase().replace(/\s+/g, &quot; &quot;).trim();
+const fm = (n) =&gt; Number(n).toLocaleString(&quot;ru-RU&quot;);
+const find = (l, id) =&gt; l.find((x) =&gt; x.id === id);
+const act = (c) =&gt; !!c &amp;&amp; c.status === &quot;approved&quot;;
+const sum = (v) =&gt; Math.min(MAX_SUM, Math.max(0, int(v)));
+
+export default {
+  async fetch(request, env) {
+    if (request.method === &quot;OPTIONS&quot;) return new Response(null, { headers: cors });
+    if (request.method !== &quot;POST&quot;) return json({ error: &quot;POST only&quot; }, 405);
+    let body;
+    try { body = await request.json(); } catch { return bad(&quot;bad json&quot;); }
+    const user = await checkInitData(body.initData, env.BOT_TOKEN);
+    if (!user) return json({ error: &quot;unauthorized&quot; }, 401);
+
+    const admins = (env.ADMIN_IDS || &quot;&quot;).split(&quot;,&quot;).map((s) =&gt; s.trim()).filter(Boolean);
+    const me = String(user.id), isAdmin = admins.includes(me);
+    const owner = user.first_name + (user.username ? &quot; @&quot; + user.username : &quot;&quot;);
+    const tg = async (id, text) =&gt; {
+      try {
+        await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+          method: &quot;POST&quot;, headers: { &quot;Content-Type&quot;: &quot;application/json&quot; },
+          body: JSON.stringify({ chat_id: id, text }),
+        });
+      } catch (e) {}
+    };
+    const toAdmins = async (t) =&gt; { for (const a of admins) await tg(a, t); };
+    const get = (k) =&gt; env.CHARS.get(k, &quot;json&quot;);
+    const put = (k, v) =&gt; env.CHARS.put(k, JSON.stringify(v));
+    const load = async (uid) =&gt; ((await get(&quot;u:&quot; + uid)) || []).map((c) =&gt; ({
+      ...c, status: c.status === &quot;alive&quot; ? &quot;approved&quot; : c.status,
+      balance: c.balance || 0, debt: c.debt || 0,
+      businesses: c.businesses || [], policies: c.policies || [], tx: c.tx || [],
+    }));
+    const save = (uid, l) =&gt; put(&quot;u:&quot; + uid, l);
+    const getReqs = async () =&gt; (await get(&quot;requests&quot;)) || [];
+    const putReqs = (r) =&gt; put(&quot;requests&quot;, r);
+    const getPending = async () =&gt; (await get(&quot;pending&quot;)) || [];
+    const dropPending = async (id) =&gt; put(&quot;pending&quot;, (await getPending()).filter((x) =&gt; x.id !== id));
+    const lookup = async (idx, val) =&gt; {
+      const k = idx + &quot;:&quot; + val;
+      let ix = await get(k);
+      if (ix) return ix;
+      for (const x of (await env.CHARS.list({ prefix: &quot;u:&quot; })).keys) {
+        const uid = x.name.slice(2);
+        const c = (await load(uid)).find((y) =&gt; act(y) &amp;&amp; (idx === &quot;card&quot; ? y.card === val : norm(y.name) === val));
+        if (c) { ix = { uid, charId: c.id }; await put(k, ix); return ix; }
+      }
+      return null;
+    };
+    const unwed = async (c, uid, list) =&gt; {
+      const s = c.spouse;
+      if (!s) return;
+      const same = String(s.uid) === String(uid);
+      const pl = same ? list : await load(s.uid);
+      const p = find(pl, s.charId);
+      if (p) delete p.spouse;
+      if (!same) await save(s.uid, pl);
+      delete c.spouse;
+    };
+
+    const { action } = body;
+
+    if (action === &quot;list&quot;) {
+      const all = await getReqs();
+      return json({
+        characters: await load(me), isAdmin, max: MAX, creditLimit: CREDIT_LIMIT,
+        requests: all.filter((r) =&gt; r.uid === me),
+        incoming: all.filter((r) =&gt; r.type === &quot;marriage&quot; &amp;&amp; r.stage === &quot;partner&quot; &amp;&amp; r.partnerUid === me),
+      });
+    }
+
+    if (action === &quot;register&quot;) {
+      const name = clean(body.name, 80), birth = clean(body.birth, 10), gender = clean(body.gender, 10);
+      const city = clean(body.city, 60), photo = String(body.photo || &quot;&quot;);
+      if (name.length &lt; 3) return bad(&quot;Укажите ФИО&quot;);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return bad(&quot;Укажите дату рождения&quot;);
+      if (![&quot;Мужчина&quot;, &quot;Женщина&quot;].includes(gender)) return bad(&quot;Выберите пол&quot;);
+      if (city.length &lt; 2) return bad(&quot;Укажите город&quot;);
+      if (!photo.startsWith(&quot;data:image/jpeg;base64,&quot;) || photo.length &gt; 200000) return bad(&quot;Добавьте фото (JPEG)&quot;);
+      const list = await load(me);
+      if (list.filter((c) =&gt; c.status !== &quot;dead&quot;).length &gt;= MAX) return bad(`Лимит: ${MAX} персонажа`);
+      const c = {
+        id: crypto.randomUUID(), status: &quot;pending&quot;, created: Date.now(), name, birth, gender, city, photo,
+        signature: clean(body.signature, 60), marital: clean(body.marital, 40), address: clean(body.address, 120),
+        illness: clean(body.illness, 200), items: clean(body.items, 300), property: clean(body.property, 300),
+        bio: clean(body.bio, 1500), nick: clean(body.nick, 40),
+        startMoney: Math.max(0, Math.min(MAX_MONEY, int(body.money))),
+        balance: 0, debt: 0, number: null, card: null, owner,
+      };
+      list.push(c);
+      await save(me, list);
+      const pend = await getPending();
+      pend.push({ uid: me, id: c.id });
+      await put(&quot;pending&quot;, pend);
+      await toAdmins(`Новая анкета: ${name}\nИгрок: ${owner}\nОткройте приложение, раздел «Админ».`);
+      return json({ characters: list });
+    }
+
+    if (action === &quot;delete&quot;) {
+      const list = await load(me), c = find(list, body.charId);
+      if (c &amp;&amp; c.spouse) await unwed(c, me, list);
+      const rest = list.filter((x) =&gt; x.id !== body.charId);
+      await save(me, rest);
+      await dropPending(body.charId);
+      await putReqs((await getReqs()).filter((r) =&gt; r.charId !== body.charId &amp;&amp; r.partnerCharId !== body.charId));
+      return json({ characters: rest });
+    }
+
+    if (action === &quot;request&quot;) {
+      const list = await load(me), c = find(list, body.charId);
+      if (!act(c)) return bad(&quot;Выберите активного персонажа&quot;);
+      const type = body.type, now = Date.now(), reqs = await getReqs();
+      const r = { id: crypto.randomUUID(), type, uid: me, charId: c.id, charName: c.name, owner, created: now };
+      if (type === &quot;credit&quot;) {
+        r.amount = int(body.amount);
+        if (r.amount &lt; 1 || r.amount &gt; CREDIT_LIMIT - c.debt) return bad(&quot;Недопустимая сумма кредита&quot;);
+      } else if (type === &quot;job&quot;) {
+        r.structure = clean(body.structure, 60); r.position = clean(body.position, 60); r.salary = sum(body.salary);
+        if (r.structure.length &lt; 2 || r.position.length &lt; 2) return bad(&quot;Заполните структуру и должность&quot;);
+      } else if (type === &quot;salary&quot;) {
+        r.amount = int(body.amount);
+        if (r.amount &lt; 1 || r.amount &gt; MAX_SUM) return bad(&quot;Недопустимая сумма&quot;);
+      } else if (type === &quot;business&quot;) {
+        r.activity = clean(body.activity, 100); r.income = sum(body.income); r.invest = sum(body.invest);
+        if (r.activity.length &lt; 3) return bad(&quot;Опишите, чем занимается бизнес&quot;);
+        if (r.invest &gt; c.balance) return bad(&quot;Недостаточно средств для инвестиции&quot;);
+      } else if (type === &quot;bizincome&quot;) {
+        const b = find(c.businesses, body.bizId);
+        if (!b) return bad(&quot;Бизнес не найден&quot;);
+        const at = b.lastClaim + BIZ_DAYS * DAY;
+        if (now &lt; at) return bad(&quot;Доход будет доступен &quot; + new Date(at).toLocaleDateString(&quot;ru-RU&quot;));
+        Object.assign(r, { bizId: b.id, activity: b.activity, amount: b.income });
+      } else if (type === &quot;insurance&quot;) {
+        r.kind = body.kind;
+        if (!KINDS[r.kind]) return bad(&quot;Выберите вид страховки&quot;);
+        r.object = clean(body.object, 100); r.value = sum(body.value);
+        if (r.object.length &lt; 2 || r.value &lt; 1) return bad(&quot;Заполните объект и сумму&quot;);
+        r.premium = Math.ceil(r.value * INS_RATE);
+        if (r.premium &gt; c.balance) return bad(&quot;Недостаточно средств для взноса&quot;);
+      } else if (type === &quot;claim&quot;) {
+        const p = find(c.policies, body.polId);
+        if (!p || p.end &lt;= now) return bad(&quot;Полис не действует&quot;);
+        r.polId = p.id; r.object = p.object; r.text = clean(body.text, 300); r.amount = int(body.amount);
+        if (r.text.length &lt; 3) return bad(&quot;Опишите страховой случай&quot;);
+        if (r.amount &lt; 1 || r.amount &gt; p.value) return bad(&quot;Сумма выплаты не больше &quot; + fm(p.value));
+      } else if (type === &quot;marriage&quot;) {
+        if (c.spouse) return bad(&quot;Вы уже в браке&quot;);
+        const ix = await lookup(&quot;fio&quot;, norm(body.partner));
+        if (!ix) return bad(&quot;Персонаж не найден. Введите ФИО точно как в паспорте&quot;);
+        const pc = find(await load(ix.uid), ix.charId);
+        if (!act(pc) || pc.id === c.id) return bad(&quot;Персонаж не найден&quot;);
+        if (pc.spouse) return bad(&quot;Этот персонаж уже в браке&quot;);
+        Object.assign(r, { partnerUid: String(ix.uid), partnerCharId: pc.id, partnerName: pc.name, contract: clean(body.contract, 1000), stage: &quot;partner&quot; });
+      } else if (type === &quot;divorce&quot;) {
+        if (!c.spouse) return bad(&quot;Вы не в браке&quot;);
+        r.spouseName = c.spouse.name;
+      } else return bad(&quot;unknown type&quot;);
+      const key = (x) =&gt; x.type + (x.bizId || x.polId || &quot;&quot;);
+      if (reqs.some((x) =&gt; x.charId === c.id &amp;&amp; key(x) === key(r))) return bad(&quot;Такая заявка уже ожидает&quot;);
+      reqs.push(r);
+      await putReqs(reqs);
+      if (type === &quot;marriage&quot;) await tg(r.partnerUid, `${c.name} предлагает вам брак. Откройте приложение, раздел «ЦПГУ».`);
+      else await toAdmins(`Новая заявка (${LABEL[type]}): ${c.name}\nИгрок: ${owner}\nОткройте приложение, раздел «Админ».`);
+      return json({ requests: reqs.filter((x) =&gt; x.uid === me) });
+    }
+
+    if (action === &quot;marriageReply&quot;) {
+      const reqs = await getReqs(), r = find(reqs, body.reqId);
+      if (!r || r.type !== &quot;marriage&quot; || r.stage !== &quot;partner&quot; || r.partnerUid !== me) return bad(&quot;Предложение не найдено&quot;);
+      if (body.accept) {
+        r.stage = &quot;admin&quot;;
+        await putReqs(reqs);
+        await tg(r.uid, `${r.partnerName} согласен(на) на брак. Заявка отправлена админу.`);
+        await toAdmins(`Заявка на брак: ${r.charName} и ${r.partnerName}\nОткройте приложение, раздел «Админ».`);
+      } else {
+        await putReqs(reqs.filter((x) =&gt; x.id !== r.id));
+        await tg(r.uid, `${r.partnerName} отказался(лась) от брака.`);
+      }
+      return json({ ok: true });
+    }
+
+    if (action === &quot;transfer&quot;) {
+      const list = await load(me), c = find(list, body.charId);
+      if (!act(c)) return bad(&quot;Выберите активного персонажа&quot;);
+      const amount = int(body.amount), card = String(body.card || &quot;&quot;).replace(/\D/g, &quot;&quot;);
+      if (amount &lt; 1) return bad(&quot;Укажите сумму&quot;);
+      if (amount &gt; c.balance) return bad(&quot;Недостаточно средств&quot;);
+      const ix = await lookup(&quot;card&quot;, card);
+      if (!ix) return bad(&quot;Карта не найдена&quot;);
+      const same = String(ix.uid) === me;
+      const pl = same ? list : await load(ix.uid), pc = find(pl, ix.charId);
+      if (!act(pc) || pc.id === c.id) return bad(&quot;Получатель недоступен&quot;);
+      c.balance -= amount; pc.balance += amount;
+      const t = Date.now();
+      c.tx = [{ t, k: &quot;out&quot;, amt: amount, peer: pc.name }, ...c.tx].slice(0, 30);
+      pc.tx = [{ t, k: &quot;in&quot;, amt: amount, peer: c.name }, ...pc.tx].slice(0, 30);
+      await save(me, list);
+      if (!same) await save(ix.uid, pl);
+      await tg(ix.uid, `Вам поступил перевод ${fm(amount)} от «${c.name}».`);
+      return json({ characters: list });
+    }
+
+    if (action === &quot;repay&quot;) {
+      const list = await load(me), c = find(list, body.charId);
+      if (!act(c)) return bad(&quot;Выберите активного персонажа&quot;);
+      const amount = int(body.amount);
+      if (amount &lt; 1 || amount &gt; c.debt) return bad(&quot;Сумма больше долга&quot;);
+      if (amount &gt; c.balance) return bad(&quot;Недостаточно средств на карте&quot;);
+      c.balance -= amount; c.debt -= amount;
+      await save(me, list);
+      return json({ characters: list });
+    }
+
+    if (!isAdmin) return bad(&quot;unknown action&quot;);
+
+    if (action === &quot;adminPending&quot;) {
+      const items = [];
+      for (const p of await getPending()) {
+        const c = find(await load(p.uid), p.id);
+        if (c &amp;&amp; c.status === &quot;pending&quot;) items.push({ uid: p.uid, char: c });
+      }
+      return json({ items });
+    }
+
+    if (action === &quot;approve&quot; || action === &quot;decline&quot;) {
+      const uid = String(body.userId), list = await load(uid), c = find(list, body.charId);
+      if (!c || c.status !== &quot;pending&quot;) return json({ error: &quot;Не найдена&quot; }, 404);
+      if (action === &quot;decline&quot;) {
+        await save(uid, list.filter((x) =&gt; x.id !== c.id));
+        await dropPending(c.id);
+        const why = clean(body.reason, 200);
+        await tg(uid, `Ваша анкета «${c.name}» отклонена.${why ? &quot;\nПричина: &quot; + why : &quot;&quot;}`);
+        return json({ ok: true });
+      }
+      const n = ((await get(&quot;counter&quot;)) || 100000) + 1;
+      await put(&quot;counter&quot;, n);
+      c.status = &quot;approved&quot;; c.number = &quot;SM-&quot; + n;
+      c.card = &quot;5100&quot; + Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) =&gt; x % 10).join(&quot;&quot;);
+      c.balance = c.startMoney;
+      await save(uid, list);
+      await put(&quot;card:&quot; + c.card, { uid, charId: c.id });
+      await put(&quot;fio:&quot; + norm(c.name), { uid, charId: c.id });
+      await dropPending(c.id);
+      await tg(uid, `Ваша анкета «${c.name}» одобрена. Номер персонажа: ${c.number}.`);
+      return json({ ok: true });
+    }
+
+    if (action === &quot;adminRequests&quot;) {
+      const items = [];
+      for (const r of await getReqs()) {
+        if (r.stage === &quot;partner&quot;) continue;
+        const c = find(await load(r.uid), r.charId);
+        items.push({ ...r, job: (c &amp;&amp; c.job) || null, balance: c ? c.balance : 0, debt: c ? c.debt : 0 });
+      }
+      return json({ items });
+    }
+
+    if (action === &quot;reqApprove&quot; || action === &quot;reqDecline&quot;) {
+      const reqs = await getReqs(), r = find(reqs, body.reqId);
+      if (!r) return json({ error: &quot;Заявка не найдена&quot; }, 404);
+      if (r.stage === &quot;partner&quot;) return bad(&quot;Ждёт согласия партнёра&quot;);
+      const rest = reqs.filter((x) =&gt; x.id !== r.id), list = await load(r.uid), c = find(list, r.charId);
+      if (action === &quot;reqDecline&quot; || !act(c)) {
+        await putReqs(rest);
+        const why = clean(body.reason, 200);
+        await tg(r.uid, `Заявка (${LABEL[r.type]}) для «${r.charName}» отклонена.${why ? &quot;\nПричина: &quot; + why : &quot;&quot;}`);
+        if (r.type === &quot;marriage&quot;) await tg(r.partnerUid, `Заявка на брак с «${r.charName}» отклонена.`);
+        return json({ ok: true });
+      }
+      const now = Date.now();
+      let msg = &quot;&quot;, other = null;
+      if (r.type === &quot;credit&quot;) {
+        if (r.amount &gt; CREDIT_LIMIT - c.debt) return bad(&quot;Превышен лимит кредита&quot;);
+        c.balance += r.amount; c.debt += r.amount;
+        msg = `Кредит ${fm(r.amount)} одобрен для «${c.name}».`;
+      } else if (r.type === &quot;job&quot;) {
+        c.job = { structure: r.structure, position: r.position, salary: r.salary };
+        msg = `Трудоустройство одобрено: ${r.position} (${r.structure}).`;
+      } else if (r.type === &quot;salary&quot;) {
+        c.balance += r.amount;
+        msg = `Зарплата ${fm(r.amount)} зачислена на карту «${c.name}».`;
+      } else if (r.type === &quot;business&quot;) {
+        if (r.invest &gt; c.balance) return bad(&quot;У игрока недостаточно средств&quot;);
+        c.balance -= r.invest;
+        c.businesses.push({ id: crypto.randomUUID(), activity: r.activity, income: r.income, invest: r.invest, created: now, lastClaim: now });
+        msg = `Бизнес «${r.activity}» одобрен. Инвестиция ${fm(r.invest)} списана.`;
+      } else if (r.type === &quot;bizincome&quot;) {
+        const b = find(c.businesses, r.bizId);
+        if (!b) return bad(&quot;Бизнес не найден&quot;);
+        c.balance += b.income; b.lastClaim = now;
+        msg = `Доход бизнеса «${b.activity}»: ${fm(b.income)} зачислено.`;
+      } else if (r.type === &quot;insurance&quot;) {
+        if (r.premium &gt; c.balance) return bad(&quot;У игрока недостаточно средств&quot;);
+        c.balance -= r.premium;
+        c.policies.push({ id: crypto.randomUUID(), kind: r.kind, object: r.object, value: r.value, premium: r.premium, start: now, end: now + INS_DAYS * DAY });
+        msg = `Страховка (${KINDS[r.kind]}: ${r.object}) оформлена на ${INS_DAYS} дней. Взнос ${fm(r.premium)}.`;
+      } else if (r.type === &quot;claim&quot;) {
+        const p = find(c.policies, r.polId);
+        if (!p || p.end &lt;= now) return bad(&quot;Полис не действует&quot;);
+        c.balance += r.amount; p.end = now;
+        msg = `Страховая выплата ${fm(r.amount)} зачислена. Полис закрыт.`;
+      } else if (r.type === &quot;marriage&quot;) {
+        const same = String(r.partnerUid) === r.uid;
+        const pl = same ? list : await load(r.partnerUid), pc = find(pl, r.partnerCharId);
+        if (!act(pc) || c.spouse || pc.spouse) return bad(&quot;Брак невозможен: проверьте персонажей&quot;);
+        c.spouse = { uid: r.partnerUid, charId: pc.id, name: pc.name };
+        pc.spouse = { uid: r.uid, charId: c.id, name: c.name };
+        if (!same) await save(r.partnerUid, pl);
+        other = r.partnerUid;
+        msg = `Брак «${c.name}» и «${pc.name}» зарегистрирован.`;
+      } else if (r.type === &quot;divorce&quot;) {
+        if (!c.spouse) return bad(&quot;Персонаж не в браке&quot;);
+        other = c.spouse.uid;
+        msg = `Развод «${c.name}» и «${c.spouse.name}» оформлен.`;
+        await unwed(c, r.uid, list);
+      }
+      await save(r.uid, list);
+      await putReqs(rest);
+      await tg(r.uid, msg);
+      if (other &amp;&amp; String(other) !== r.uid) await tg(other, msg);
+      return json({ ok: true });
+    }
+
+    if (action === &quot;kill&quot;) {
+      const uid = String(body.userId), list = await load(uid), c = find(list, body.charId);
+      if (!c) return json({ error: &quot;Не найден&quot; }, 404);
+      if (c.spouse) await unwed(c, uid, list);
+      c.status = &quot;dead&quot;;
+      await save(uid, list);
+      return json({ characters: list });
+    }
+
+    if (action === &quot;adminList&quot;) return json({ characters: await load(String(body.userId)) });
+
+    return bad(&quot;unknown action&quot;);
+  },
+};
+</textarea>
+<script>
+function copyAll(){
+  var t=document.getElementById("c"),st=document.getElementById("st");
+  var n=t.value.split("\n").length;
+  function done(){st.textContent="Скопировано: "+n+" строк. Теперь вставьте в редактор Worker.";}
+  t.focus();t.select();t.setSelectionRange(0,t.value.length);
+  var ok=false;
+  try{ok=document.execCommand("copy");}catch(e){}
+  if(ok){done();return;}
+  if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done,function(){st.textContent="Не вышло. Нажмите и удерживайте текст ниже, выберите «Копировать».";});}
+  else{st.textContent="Нажмите и удерживайте текст ниже, выберите «Выбрать все» и «Копировать».";}
+}
+</script></body></html>
